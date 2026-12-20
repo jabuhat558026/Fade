@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "823112217856",
+    "project_id": "fade-75313",
+    "storage_bucket": "fade-75313.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:823112217856:android:91e23573661c86cf1e6fe5",
+        "android_client_info": {
+          "package_name": "firebase.fade"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "823112217856-r2ja0o7id32kd7n3nqikp6793lhksreg.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCoedrHh0HAy9OUoYjDCWIferqFayZmrhU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "823112217856-r2ja0o7id32kd7n3nqikp6793lhksreg.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

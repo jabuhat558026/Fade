@@ -1,0 +1,319 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userProfile() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function activeProfile() {
+      return signedIn() && userProfile().status == 'active';
+    }
+
+    function isAdmin() {
+      return activeProfile() && userProfile().role == 'admin';
+    }
+
+    function isCustomer() {
+      return activeProfile() && userProfile().role == 'customer';
+    }
+
+    function manages(shopId) {
+      return activeProfile() &&
+        userProfile().role == 'manager' &&
+        userProfile().assignedBarbershopId == shopId;
+    }
+
+    function bookingMatchesSlotAfter(bookingId, slotId) {
+      let bookingPath =
+        /databases/$(database)/documents/bookings/$(bookingId);
+      return existsAfter(bookingPath) &&
+        getAfter(bookingPath).data.bookingStatus == 'pending' &&
+        getAfter(bookingPath).data.slotId == slotId &&
+        getAfter(bookingPath).data.customerId == request.auth.uid;
+    }
+
+    function bookingReleasesSlotAfter(bookingId, slotId, customerId) {
+      let bookingPath =
+        /databases/$(database)/documents/bookings/$(bookingId);
+      return existsAfter(bookingPath) &&
+        getAfter(bookingPath).data.bookingStatus == 'cancelled' &&
+        getAfter(bookingPath).data.slotId == slotId &&
+        getAfter(bookingPath).data.customerId == customerId;
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if signedIn() &&
+        request.auth.uid == uid &&
+        request.resource.data.uid == uid &&
+        request.resource.data.role == 'customer' &&
+        request.resource.data.status == 'active' &&
+        request.resource.data.keys().hasOnly([
+          'uid',
+          'fullName',
+          'email',
+          'phone',
+          'profileImage',
+          'profileImagePublicId',
+          'role',
+          'assignedBarbershopId',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]);
+      allow update: if isAdmin() ||
+        (signedIn() &&
+          request.auth.uid == uid &&
+          request.resource.data.role == resource.data.role &&
+          request.resource.data.assignedBarbershopId ==
+            resource.data.assignedBarbershopId &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'fullName',
+            'phone',
+            'profileImage',
+            'profileImagePublicId',
+            'favoriteShopIds',
+            'favoriteServiceIds',
+            'favoriteBarberIds',
+            'updatedAt'
+          ]));
+      allow delete: if isAdmin();
+    }
+
+    match /barbershops/{shopId} {
+      allow read: if isAdmin() ||
+        manages(shopId) ||
+        resource.data.status == 'active';
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() ||
+        (manages(shopId) &&
+          request.resource.data.managerId == resource.data.managerId &&
+          request.resource.data.status == resource.data.status);
+    }
+
+    match /services/{serviceId} {
+      allow read: if isAdmin() ||
+        manages(resource.data.barbershopId) ||
+        resource.data.status == 'active';
+      allow create: if isAdmin() ||
+        manages(request.resource.data.barbershopId);
+      allow update: if isAdmin() ||
+        (manages(resource.data.barbershopId) &&
+          request.resource.data.barbershopId == resource.data.barbershopId);
+      allow delete: if isAdmin() || manages(resource.data.barbershopId);
+    }
+
+    match /barbers/{barberId} {
+      allow read: if isAdmin() ||
+        manages(resource.data.barbershopId) ||
+        resource.data.status == 'active';
+      allow create: if isAdmin() ||
+        manages(request.resource.data.barbershopId);
+      allow update: if isAdmin() ||
+        (manages(resource.data.barbershopId) &&
+          request.resource.data.barbershopId == resource.data.barbershopId);
+      allow delete: if isAdmin() || manages(resource.data.barbershopId);
+    }
+
+    match /schedules/{scheduleId} {
+      allow read: if signedIn();
+      allow create: if isAdmin() ||
+        manages(request.resource.data.barbershopId);
+      allow update, delete: if isAdmin() ||
+        manages(resource.data.barbershopId);
+    }
+
+    match /barberSlots/{slotId} {
+      allow read: if signedIn();
+      allow create: if (isAdmin() || manages(request.resource.data.barbershopId)) &&
+        request.resource.data.status == 'available' &&
+        request.resource.data.appointmentAt is timestamp &&
+        request.resource.data.appointmentAt > request.time &&
+        request.resource.data.bookingId == null &&
+        request.resource.data.customerId == null &&
+        request.resource.data.barberId is string &&
+        request.resource.data.date is string &&
+        request.resource.data.time is string &&
+        request.resource.data.date.matches('^[0-9]{8}$') &&
+        request.resource.data.time.matches('^[0-9]{4}$') &&
+        slotId == request.resource.data.barberId + '_' +
+          request.resource.data.date + '_' + request.resource.data.time &&
+        request.resource.data.keys().hasOnly([
+          'barberId',
+          'barbershopId',
+          'date',
+          'time',
+          'appointmentAt',
+          'status',
+          'bookingId',
+          'customerId',
+          'blockedByBookingId',
+          'createdAt'
+        ]) &&
+        get(/databases/$(database)/documents/barbers/$(request.resource.data.barberId))
+          .data.barbershopId == request.resource.data.barbershopId &&
+        get(/databases/$(database)/documents/barbers/$(request.resource.data.barberId))
+          .data.status == 'active';
+      allow update: if isAdmin() ||
+        (manages(resource.data.barbershopId) &&
+          resource.data.status in ['available', 'blocked'] &&
+          request.resource.data.status in ['available', 'blocked'] &&
+          request.resource.data.barberId == resource.data.barberId &&
+          request.resource.data.barbershopId == resource.data.barbershopId &&
+          request.resource.data.date == resource.data.date &&
+          request.resource.data.time == resource.data.time &&
+          request.resource.data.appointmentAt == resource.data.appointmentAt &&
+          request.resource.data.bookingId == resource.data.bookingId &&
+          request.resource.data.customerId == resource.data.customerId &&
+          request.resource.data.blockedByBookingId == null &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status',
+            'blockedByBookingId'
+          ])) ||
+        (isCustomer() &&
+          resource.data.status == 'available' &&
+          resource.data.appointmentAt > request.time &&
+          request.resource.data.status == 'booked' &&
+          request.resource.data.bookingId is string &&
+          request.resource.data.customerId == request.auth.uid &&
+          request.resource.data.barberId == resource.data.barberId &&
+          request.resource.data.barbershopId == resource.data.barbershopId &&
+          request.resource.data.date == resource.data.date &&
+          request.resource.data.time == resource.data.time &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status',
+            'bookingId',
+            'customerId'
+          ]) &&
+          bookingMatchesSlotAfter(request.resource.data.bookingId, slotId)) ||
+        ((isCustomer() || isAdmin() || manages(resource.data.barbershopId)) &&
+          resource.data.status == 'booked' &&
+          request.resource.data.status == 'available' &&
+          request.resource.data.bookingId == null &&
+          request.resource.data.customerId == null &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status',
+            'bookingId',
+            'customerId'
+          ]) &&
+          bookingReleasesSlotAfter(
+            resource.data.bookingId,
+            slotId,
+            resource.data.customerId
+          ));
+      allow delete: if isAdmin() ||
+        (manages(resource.data.barbershopId) &&
+          resource.data.status != 'booked');
+    }
+
+    match /bookings/{bookingId} {
+      allow read: if isAdmin() ||
+        (signedIn() && resource.data.customerId == request.auth.uid) ||
+        manages(resource.data.barbershopId);
+      allow create: if isCustomer() &&
+        request.resource.data.customerId == request.auth.uid &&
+        request.resource.data.bookingStatus == 'pending' &&
+        request.resource.data.paymentStatus == 'pending' &&
+        request.resource.data.appointmentAt is timestamp &&
+        request.resource.data.appointmentAt > request.time &&
+        request.resource.data.paymentMethod in [
+          'Pay in shop',
+          'GCash',
+          'Maya / PayMaya',
+          'Credit or Debit Card',
+          'Bank Transfer'
+        ] &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time &&
+        request.resource.data.keys().hasOnly([
+          'customerId',
+          'customerName',
+          'barbershopId',
+          'barbershopName',
+          'serviceId',
+          'serviceName',
+          'barberId',
+          'barberName',
+          'slotId',
+          'appointmentDate',
+          'appointmentTime',
+          'appointmentAt',
+          'price',
+          'paymentMethod',
+          'bookingStatus',
+          'paymentStatus',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        request.resource.data.customerName == userProfile().fullName &&
+        get(/databases/$(database)/documents/barbershops/$(request.resource.data.barbershopId))
+          .data.status == 'active' &&
+        get(/databases/$(database)/documents/barbershops/$(request.resource.data.barbershopId))
+          .data.name == request.resource.data.barbershopName &&
+        get(/databases/$(database)/documents/services/$(request.resource.data.serviceId))
+          .data.barbershopId == request.resource.data.barbershopId &&
+        get(/databases/$(database)/documents/services/$(request.resource.data.serviceId))
+          .data.status == 'active' &&
+        get(/databases/$(database)/documents/services/$(request.resource.data.serviceId))
+          .data.name == request.resource.data.serviceName &&
+        get(/databases/$(database)/documents/services/$(request.resource.data.serviceId))
+          .data.price == request.resource.data.price &&
+        get(/databases/$(database)/documents/barbers/$(request.resource.data.barberId))
+          .data.barbershopId == request.resource.data.barbershopId &&
+        get(/databases/$(database)/documents/barbers/$(request.resource.data.barberId))
+          .data.status == 'active' &&
+        get(/databases/$(database)/documents/barbers/$(request.resource.data.barberId))
+          .data.fullName == request.resource.data.barberName &&
+        getAfter(/databases/$(database)/documents/barberSlots/$(request.resource.data.slotId))
+          .data.status == 'booked' &&
+        getAfter(/databases/$(database)/documents/barberSlots/$(request.resource.data.slotId))
+          .data.bookingId == bookingId &&
+        getAfter(/databases/$(database)/documents/barberSlots/$(request.resource.data.slotId))
+          .data.customerId == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/barberSlots/$(request.resource.data.slotId))
+          .data.barberId == request.resource.data.barberId &&
+        getAfter(/databases/$(database)/documents/barberSlots/$(request.resource.data.slotId))
+          .data.barbershopId == request.resource.data.barbershopId &&
+        getAfter(/databases/$(database)/documents/barberSlots/$(request.resource.data.slotId))
+          .data.date == request.resource.data.appointmentDate &&
+        getAfter(/databases/$(database)/documents/barberSlots/$(request.resource.data.slotId))
+          .data.time == request.resource.data.appointmentTime &&
+        getAfter(/databases/$(database)/documents/barberSlots/$(request.resource.data.slotId))
+          .data.appointmentAt == request.resource.data.appointmentAt;
+      allow update: if request.resource.data.diff(resource.data)
+          .affectedKeys().hasOnly(['bookingStatus', 'updatedAt']) &&
+        request.resource.data.updatedAt == request.time &&
+        (
+          (isAdmin() &&
+            request.resource.data.bookingStatus in [
+              'confirmed',
+              'completed',
+              'cancelled'
+            ]) ||
+          (manages(resource.data.barbershopId) &&
+            ((resource.data.bookingStatus == 'pending' &&
+              request.resource.data.bookingStatus in ['confirmed', 'cancelled']) ||
+             (resource.data.bookingStatus == 'confirmed' &&
+              request.resource.data.bookingStatus in ['completed', 'cancelled']))) ||
+          (signedIn() &&
+            resource.data.customerId == request.auth.uid &&
+            resource.data.bookingStatus in ['pending', 'confirmed'] &&
+            request.resource.data.bookingStatus == 'cancelled')
+        ) &&
+        (request.resource.data.bookingStatus != 'cancelled' ||
+          getAfter(/databases/$(database)/documents/barberSlots/$(resource.data.slotId))
+            .data.status == 'available');
+      allow delete: if false;
+    }
+
+    match /payments/{paymentId} {
+      allow read: if isAdmin() ||
+        (signedIn() && resource.data.customerId == request.auth.uid);
+      allow write: if false;
+    }
+  }
+}

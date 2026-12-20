@@ -1,0 +1,8 @@
+name = "fade-cloudinary-signer"
+main = "src/index.js"
+compatibility_date = "2026-12-19"
+
+[vars]
+FIREBASE_PROJECT_ID = "fade-75313"
+CLOUDINARY_CLOUD_NAME = "gwyn"
+CLOUDINARY_UPLOAD_PRESET = "fade_signed_uploads"
