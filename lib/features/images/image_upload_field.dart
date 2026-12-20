@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
@@ -30,7 +30,7 @@ class ImageUploadField extends StatefulWidget {
 class _ImageUploadFieldState extends State<ImageUploadField> {
   final _picker = ImagePicker();
   String _url = '';
-  String? _localPath;
+  Uint8List? _localImageBytes;
   bool _uploading = false;
 
   @override
@@ -40,18 +40,20 @@ class _ImageUploadFieldState extends State<ImageUploadField> {
   }
 
   Future<void> _selectAndUpload() async {
-    final selected = await _picker.pickImage(
-      source: ImageSource.gallery,
-      imageQuality: 82,
-      maxWidth: 1800,
-    );
-    if (selected == null || !mounted) return;
-
-    setState(() {
-      _localPath = selected.path;
-      _uploading = true;
-    });
     try {
+      final selected = await _picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 82,
+        maxWidth: 1800,
+      );
+      if (selected == null) return;
+      final imageBytes = await selected.readAsBytes();
+      if (!mounted) return;
+
+      setState(() {
+        _localImageBytes = imageBytes;
+        _uploading = true;
+      });
       final result = await CloudinaryUploadService().upload(
         image: selected,
         imageKind: widget.imageKind,
@@ -79,15 +81,15 @@ class _ImageUploadFieldState extends State<ImageUploadField> {
             child: SizedBox.square(
               dimension: 150,
               child: ClipOval(
-                child: _localPath == null
+                child: _localImageBytes == null
                     ? FadeImage(
                         url: _url,
                         height: 150,
                         width: 150,
                         borderRadius: 0,
                       )
-                    : Image.file(
-                        File(_localPath!),
+                    : Image.memory(
+                        _localImageBytes!,
                         height: 150,
                         width: 150,
                         fit: BoxFit.cover,
@@ -95,12 +97,12 @@ class _ImageUploadFieldState extends State<ImageUploadField> {
               ),
             ),
           )
-        : _localPath == null
+        : _localImageBytes == null
         ? FadeImage(url: _url, height: 150, width: double.infinity)
         : ClipRRect(
             borderRadius: BorderRadius.circular(14),
-            child: Image.file(
-              File(_localPath!),
+            child: Image.memory(
+              _localImageBytes!,
               height: 150,
               width: double.infinity,
               fit: BoxFit.cover,

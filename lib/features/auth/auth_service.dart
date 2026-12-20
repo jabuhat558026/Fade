@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import '../../firebase_options.dart';
@@ -12,8 +13,11 @@ class AuthService {
   static final FirebaseAuth _auth = FirebaseAuth.instance;
   static final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   static final GoogleSignIn _googleSignIn = GoogleSignIn.instance;
-  static final Future<void> _googleSignInInitialization = _googleSignIn
-      .initialize(serverClientId: DefaultFirebaseOptions.googleServerClientId);
+  static final Future<void> _googleSignInInitialization = kIsWeb
+      ? Future<void>.value()
+      : _googleSignIn.initialize(
+          serverClientId: DefaultFirebaseOptions.googleServerClientId,
+        );
 
   Stream<User?> get authStateChanges => _auth.authStateChanges();
 
@@ -39,6 +43,11 @@ class AuthService {
     final email = user.email;
     if (email == null || email.isEmpty) {
       throw StateError('This Fade account does not have an email address.');
+    }
+
+    if (kIsWeb) {
+      await user.linkWithPopup(GoogleAuthProvider());
+      return true;
     }
 
     await _googleSignInInitialization;
@@ -86,6 +95,16 @@ class AuthService {
   }
 
   Future<bool> signInWithGoogle() async {
+    if (kIsWeb) {
+      final result = await _auth.signInWithPopup(GoogleAuthProvider());
+      final user = result.user;
+      if (user == null) {
+        throw StateError('Firebase did not return the signed-in user.');
+      }
+      await _ensureCustomerProfile(user);
+      return true;
+    }
+
     await _googleSignInInitialization;
     await _googleSignIn.signOut();
 

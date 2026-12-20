@@ -75,7 +75,13 @@ class CloudinaryUploadService {
         'folder': _requiredString(signatureData, 'folder'),
         'upload_preset': _requiredString(signatureData, 'uploadPreset'),
       })
-      ..files.add(await http.MultipartFile.fromPath('file', image.path));
+      ..files.add(
+        http.MultipartFile.fromBytes(
+          'file',
+          await image.readAsBytes(),
+          filename: image.name,
+        ),
+      );
 
     final streamedResponse = await _client
         .send(request)
